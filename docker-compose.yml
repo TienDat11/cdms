@@ -1,0 +1,51 @@
+services:
+  postgres:
+    image: postgres:16-alpine
+    environment:
+      POSTGRES_USER: cdms
+      POSTGRES_PASSWORD: cdms
+      POSTGRES_DB: cdms
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+      - ./db/init:/docker-entrypoint-initdb.d:ro
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U cdms"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+    ports:
+      - "5432:5432"
+
+  vietful:
+    build: ./services/vietful
+    environment:
+      VIETFUL_DATABASE_URL: postgresql+psycopg://cdms:cdms@postgres:5432/vietful
+      VIETFUL_SEED_COUNT: "200"
+      VIETFUL_WEBHOOK_RETRY_BACKOFF_SECONDS: "0.5"
+    depends_on:
+      postgres:
+        condition: service_healthy
+    ports:
+      - "8001:8001"
+    restart: unless-stopped
+
+  cdms:
+    build: ./services/cdms
+    environment:
+      CDMS_DATABASE_URL: postgresql+psycopg://cdms:cdms@postgres:5432/cdms
+      VIETFUL_BASE_URL: http://vietful:8001
+      # the URL Vietful (inside the compose network) uses to reach CDMS;
+      # from the host it is still published on localhost:8000
+      CDMS_PUBLIC_BASE_URL: http://cdms:8000
+      CDMS_POLL_INTERVAL_SECONDS: "300"
+    depends_on:
+      postgres:
+        condition: service_healthy
+      vietful:
+        condition: service_started
+    ports:
+      - "8000:8000"
+    restart: unless-stopped
+
+volumes:
+  pgdata:
